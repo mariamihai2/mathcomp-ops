@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+}
+
+body {
+  background-color: #FAF8F3;
+  color: #1A1A1A;
+}
+
+/* visible keyboard focus, kept consistent everywhere */
+:focus-visible {
+  outline: 2px solid #C9A227;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* bib-style numbered tag, used for division/round labels */
+.bib {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-fraunces), serif;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  border: 1.5px solid #1B2A4A;
+  border-radius: 2px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.75rem;
+  color: #1B2A4A;
+  background: #FAF8F3;
+}

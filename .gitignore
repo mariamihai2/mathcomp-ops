@@ -1,0 +1,17 @@
+# dependencies
+/node_modules
+
+# next.js build output
+/.next/
+/out/
+
+# env files — never commit these, they hold project connection details
+.env*.local
+.env
+
+# typescript build cache
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+.DS_Store
