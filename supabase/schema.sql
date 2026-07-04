@@ -1,20 +1,34 @@
 -- Run this in the Supabase SQL editor (or via `supabase db push`) to set up
--- the schema. Tables are intentionally simple for a v1 MVP.
+-- the schema from scratch. If you already have a deployment from before
+-- multi-tenant support, use supabase/migrations/002_multi_tenant_isolation.sql
+-- instead — it upgrades an existing database without losing data.
 
 create table if not exists competitions (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   season text, -- e.g. "Fall 2026"
+  slug text not null unique, -- used in the public registration URL: /register/{slug}
   created_at timestamptz not null default now()
+);
+
+-- Membership table: which authenticated users (organizers) can manage
+-- which competition. This is the source of truth for data isolation —
+-- every other table's RLS policy checks membership here.
+create table if not exists competition_organizers (
+  id uuid primary key default gen_random_uuid(),
+  competition_id uuid not null references competitions(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (competition_id, user_id)
 );
 
 create table if not exists students (
   id uuid primary key default gen_random_uuid(),
-  competition_id uuid references competitions(id) on delete cascade,
+  competition_id uuid not null references competitions(id) on delete cascade,
   full_name text not null,
   school text not null,
   grade text not null,
-  division text not null, -- e.g. "Junior", "Senior"
+  division text not null, -- "Junior", "Intermediate", or "Senior"
   team_name text, -- null if competing individually
   email text,
   created_at timestamptz not null default now()
@@ -22,7 +36,7 @@ create table if not exists students (
 
 create table if not exists judges (
   id uuid primary key default gen_random_uuid(),
-  competition_id uuid references competitions(id) on delete cascade,
+  competition_id uuid not null references competitions(id) on delete cascade,
   full_name text not null,
   school_affiliation text, -- used for conflict-of-interest checks
   email text,
@@ -31,7 +45,7 @@ create table if not exists judges (
 
 create table if not exists problems (
   id uuid primary key default gen_random_uuid(),
-  competition_id uuid references competitions(id) on delete cascade,
+  competition_id uuid not null references competitions(id) on delete cascade,
   division text not null,
   round text not null, -- e.g. "Round 1"
   problem_number int not null,
@@ -43,7 +57,7 @@ create table if not exists problems (
 -- from the individual gradable `problems` rows above).
 create table if not exists problem_sets (
   id uuid primary key default gen_random_uuid(),
-  competition_id uuid references competitions(id) on delete cascade,
+  competition_id uuid not null references competitions(id) on delete cascade,
   division text not null,
   round text not null,
   file_url text not null,
@@ -56,6 +70,7 @@ create table if not exists scores (
   student_id uuid references students(id) on delete cascade,
   problem_id uuid references problems(id) on delete cascade,
   judge_id uuid references judges(id) on delete set null,
+  competition_id uuid not null references competitions(id) on delete cascade,
   score numeric not null,
   comment text,
   created_at timestamptz not null default now(),
@@ -75,31 +90,157 @@ from judges j
 cross join students s
 where j.competition_id = s.competition_id;
 
--- Row Level Security: enable and add policies once you have auth set up.
--- Left open in v1 for speed; lock down before handling a real paying
--- competition's data.
+-- ---------------------------------------------------------------------
+-- Multi-tenant isolation
+-- ---------------------------------------------------------------------
+-- Model:
+--   - `students` INSERT (registration) stays open to the public — anyone
+--     with a competition's registration link can register, no account
+--     needed.
+--   - `competitions` is readable by anyone (needed so the public
+--     registration page can look up a competition by its slug), but only
+--     organizers of that specific competition can update/delete it or
+--     manage anything inside it.
+--   - Every other table (and every other action) is scoped to
+--     `competition_id`, checked against `competition_organizers`. An
+--     organizer of Competition A can never see Competition B's students,
+--     judges, problems, or scores — even though they share one database.
+--
+-- `is_organizer_of` is `security definer`, meaning it runs with elevated
+-- privileges and bypasses RLS on `competition_organizers` itself. This is
+-- required to avoid infinite recursion (a policy on
+-- `competition_organizers` that queries `competition_organizers` would
+-- otherwise call itself).
+create or replace function is_organizer_of(comp_id uuid)
+returns boolean
+language sql
+security definer
+stable
+as $$
+  select exists (
+    select 1 from competition_organizers
+    where competition_id = comp_id and user_id = auth.uid()
+  );
+$$;
+
+-- Creates a competition and makes the calling user its first organizer,
+-- atomically. This is the only way competitions get created — there's no
+-- direct INSERT policy on `competitions`, so this function (also security
+-- definer) is the sole entry point, which guarantees every competition
+-- always has at least one organizer from the moment it exists.
+create or replace function create_competition(comp_name text, comp_season text, comp_slug text)
+returns competitions
+language plpgsql
+security definer
+as $$
+declare
+  new_comp competitions;
+begin
+  if auth.uid() is null then
+    raise exception 'Must be signed in to create a competition';
+  end if;
+
+  insert into competitions (name, season, slug)
+  values (comp_name, comp_season, comp_slug)
+  returning * into new_comp;
+
+  insert into competition_organizers (competition_id, user_id)
+  values (new_comp.id, auth.uid());
+
+  return new_comp;
+end;
+$$;
+
 alter table competitions enable row level security;
+alter table competition_organizers enable row level security;
 alter table students enable row level security;
 alter table judges enable row level security;
 alter table problems enable row level security;
 alter table problem_sets enable row level security;
 alter table scores enable row level security;
 
-create policy "allow all v1" on competitions for all using (true) with check (true);
-create policy "allow all v1" on students for all using (true) with check (true);
-create policy "allow all v1" on judges for all using (true) with check (true);
-create policy "allow all v1" on problems for all using (true) with check (true);
-create policy "allow all v1" on problem_sets for all using (true) with check (true);
-create policy "allow all v1" on scores for all using (true) with check (true);
+-- Drop old/previous policies by name so this file is safe to re-run.
+drop policy if exists "allow all v1" on competitions;
+drop policy if exists "allow all v1" on students;
+drop policy if exists "allow all v1" on judges;
+drop policy if exists "allow all v1" on problems;
+drop policy if exists "allow all v1" on problem_sets;
+drop policy if exists "allow all v1" on scores;
+drop policy if exists "organizers full access" on competitions;
+drop policy if exists "public can register" on students;
+drop policy if exists "organizers can view students" on students;
+drop policy if exists "organizers can edit students" on students;
+drop policy if exists "organizers can delete students" on students;
+drop policy if exists "organizers full access" on judges;
+drop policy if exists "organizers full access" on problems;
+drop policy if exists "organizers full access" on problem_sets;
+drop policy if exists "organizers full access" on scores;
+drop policy if exists "public can view competitions" on competitions;
+drop policy if exists "organizers can update their competition" on competitions;
+drop policy if exists "organizers can delete their competition" on competitions;
+drop policy if exists "members can view their own memberships" on competition_organizers;
 
--- Storage bucket for uploaded problem set PDFs. Public read so judges/
--- students can open the file via the URL stored in problem_sets.file_url;
--- lock this down before handling sensitive material.
+-- competitions: anyone can read (needed for public /register/{slug} lookup);
+-- only organizers of that specific competition can update/delete it.
+create policy "public can view competitions" on competitions
+  for select using (true);
+create policy "organizers can update their competition" on competitions
+  for update using (is_organizer_of(id));
+create policy "organizers can delete their competition" on competitions
+  for delete using (is_organizer_of(id));
+
+-- competition_organizers: a user can see their own memberships (used to
+-- build the "My Competitions" list), and organizers of a competition can
+-- see fellow organizers of that same competition.
+create policy "members can view their own memberships" on competition_organizers
+  for select using (user_id = auth.uid() or is_organizer_of(competition_id));
+
+-- students: public can INSERT (register) against any real competition_id;
+-- only organizers of that competition can read/edit/delete.
+create policy "public can register" on students
+  for insert with check (
+    exists (select 1 from competitions c where c.id = competition_id)
+  );
+create policy "organizers can view students" on students
+  for select using (is_organizer_of(competition_id));
+create policy "organizers can edit students" on students
+  for update using (is_organizer_of(competition_id));
+create policy "organizers can delete students" on students
+  for delete using (is_organizer_of(competition_id));
+
+-- judges, problems, problem_sets, scores: scoped to organizers of that
+-- specific competition_id — this is the actual data isolation boundary.
+create policy "organizers full access" on judges
+  for all using (is_organizer_of(competition_id))
+  with check (is_organizer_of(competition_id));
+create policy "organizers full access" on problems
+  for all using (is_organizer_of(competition_id))
+  with check (is_organizer_of(competition_id));
+create policy "organizers full access" on problem_sets
+  for all using (is_organizer_of(competition_id))
+  with check (is_organizer_of(competition_id));
+create policy "organizers full access" on scores
+  for all using (is_organizer_of(competition_id))
+  with check (is_organizer_of(competition_id));
+
+-- Storage bucket for uploaded problem set PDFs. Files are stored under a
+-- path like `{competitionId}/{division}/{round}/{filename}`, and the
+-- upload policy checks organizer membership against that first path
+-- segment — so one organizer can't upload into another competition's
+-- folder even though they share one bucket.
 insert into storage.buckets (id, name, public)
 values ('problem-sets', 'problem-sets', true)
 on conflict (id) do nothing;
 
-create policy "allow all v1 read" on storage.objects
+drop policy if exists "allow all v1 read" on storage.objects;
+drop policy if exists "allow all v1 write" on storage.objects;
+drop policy if exists "public read problem sets" on storage.objects;
+drop policy if exists "organizers upload problem sets" on storage.objects;
+
+create policy "public read problem sets" on storage.objects
   for select using (bucket_id = 'problem-sets');
-create policy "allow all v1 write" on storage.objects
-  for insert with check (bucket_id = 'problem-sets');
+create policy "organizers upload problem sets" on storage.objects
+  for insert with check (
+    bucket_id = 'problem-sets'
+    and is_organizer_of((storage.foldername(name))[1]::uuid)
+  );

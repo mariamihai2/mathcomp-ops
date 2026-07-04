@@ -1,33 +1,42 @@
 # Competition Ops
 
-A v1 registration + admin dashboard for running a math competition, built to
+A registration + admin dashboard for running math competitions, built to
 replace the Google Forms + spreadsheet combo most small competitions use.
+Supports hosting multiple competitions from one deployment, each fully
+isolated from the others.
 
-Live in this MVP:
-- Student registration form (`/register`)
-- Organizer dashboard listing registrants with CSV export (`/admin`)
-- Judge management with school affiliation tracking (`/admin/judges`)
+Live in this app:
+- Self-serve competition creation — organizers sign in and create their own
+  competition, each getting its own registration link (`/admin`)
+- Per-competition public registration, looked up by a unique slug
+  (`/register/{slug}`), with Junior / Intermediate / Senior divisions
+- Organizer dashboard listing registrants with CSV export
+  (`/admin/{competitionId}`)
+- Judge management with school affiliation tracking
+  (`/admin/{competitionId}/judges`)
 - Problem definitions per division/round, plus PDF problem-set upload
-  (`/admin/problems`)
+  (`/admin/{competitionId}/problems`)
 - Scoring entry with automatic conflict-of-interest blocking, so a judge
-  can't be saved against a student from their own school (`/admin/scoring`)
+  can't be saved against a student from their own school
+  (`/admin/{competitionId}/scoring`)
 - Live rankings per division computed from saved scores, with ties handled
   correctly, plus one-click certificate PDF generation for every registrant
-  (`/admin/rankings`)
-- Database schema covering competitions, students, judges, problems,
-  problem sets, scores, and a conflict-of-interest view (`supabase/schema.sql`)
+  (`/admin/{competitionId}/rankings`)
+- Organizer sign-in (`/admin/login`) gating every admin page
 
-Not yet built: multi-competition support in the UI (schema is ready, forms
-assume one active competition), email delivery of certificates.
+Not yet built: email delivery of certificates, a UI for adding a second
+organizer to an existing competition (currently a manual SQL step).
 
 ## Setup (15 minutes)
 
-1. **Create a Supabase project** at supabase.com (free tier is enough for v1).
+1. **Create a Supabase project** at supabase.com (free tier is enough).
 2. **Run the schema**: open the SQL editor in your Supabase project, paste in
-   the contents of `supabase/schema.sql`, and run it. This also creates the
-   `problem-sets` storage bucket used for PDF uploads.
-3. **Get your API keys**: Settings → API → copy the Project URL and the
-   `anon` public key.
+   the contents of `supabase/schema.sql`, and run it. This creates every
+   table, the multi-tenant security functions, and the `problem-sets`
+   storage bucket.
+3. **Get your API keys**: click **Connect** near the top of your Supabase
+   project page (or **Settings → API Keys → Legacy API Keys** if you don't
+   see a Connect button) and copy the Project URL and the `anon` public key.
 4. **Set up environment variables**: copy `.env.local.example` to `.env.local`
    and fill in the two values from step 3.
 5. **Install dependencies**:
@@ -39,20 +48,58 @@ assume one active competition), email delivery of certificates.
    npm run dev
    ```
    Visit http://localhost:3000
+7. **Create your organizer account**: in Supabase, go to
+   **Authentication → Users → Add user → Create new user**. Enter an email
+   and password — this is what you'll use to sign in at `/admin/login`.
+8. **Sign in and create your first competition**: visit `/admin`, sign in,
+   then use the "Create a new competition" form. This gives you a
+   registration link at `/register/{slug}` to share with students.
 
-## Seeding your first competition
+## Multi-competition data isolation
 
-The schema includes a `competitions` table but the registration form doesn't
-yet ask which competition a student is registering for (v1 assumes a single
-active competition). To seed one, run in the Supabase SQL editor:
+Each competition's data — students, judges, problems, scores — is scoped to
+that competition and invisible to organizers of any other competition, even
+though everyone shares one database and one deployment.
+
+How it works:
+- Every data table (`students`, `judges`, `problems`, `problem_sets`,
+  `scores`) has a `competition_id` column.
+- A `competition_organizers` table is the source of truth for who can
+  access what — it maps signed-in users to the competitions they organize.
+- Postgres Row Level Security policies check that mapping on every read and
+  write. An organizer of Competition A literally cannot query Competition
+  B's data — not because the UI hides it, but because the database itself
+  rejects the request.
+- Competitions are only ever created through a `create_competition`
+  database function, which atomically creates the competition and adds the
+  caller as its first organizer — so there's never a moment where a
+  competition exists with no owner.
+- Uploaded problem-set PDFs are stored under a path starting with the
+  competition's ID, and the storage upload policy checks organizer
+  membership against that same path — so one organizer can't upload into
+  another competition's folder even though they share one storage bucket.
+- `/register` with no slug is just an explainer page — registration always
+  happens at a competition-specific link, `/register/{slug}`, which is
+  public (no login needed, since students register without accounts).
+
+If you deployed before multi-competition support existed, run
+`supabase/migrations/002_multi_tenant_isolation.sql` in the Supabase SQL
+editor — it upgrades your existing database in place without losing data.
+Read the comments at the top of that file before running it; you'll need to
+fill in your own email address so your existing competition gets assigned
+to you as its organizer.
+
+## Adding a second organizer to a competition
+
+There's no UI for this yet. Run this in the Supabase SQL editor, using the
+competition's `id` (visible in the URL when you're on its dashboard) and
+the new organizer's email (they need an account already — see step 7 in
+Setup):
 
 ```sql
-insert into competitions (name, season) values ('CGMC', 'Fall 2026');
+insert into competition_organizers (competition_id, user_id)
+select 'YOUR_COMPETITION_ID', id from auth.users where email = 'their-email@example.com';
 ```
-
-If you need to support multiple concurrent competitions, the next step is
-adding a `competition_id` selector to the registration form and filtering the
-admin dashboard by competition.
 
 ## Deploying
 
@@ -60,11 +107,17 @@ Push this to a GitHub repo, then import it into Vercel (vercel.com) — it
 will auto-detect the Next.js app. Add the same two environment variables from
 `.env.local` in the Vercel project settings before your first deploy.
 
+## Security model
+
+- `/register/{slug}` stays open to the public — no login needed.
+- Every admin page requires signing in at `/admin/login`.
+- Enforcement is at the database level via Row Level Security (see
+  "Multi-competition data isolation" above), not just a UI gate.
+
 ## Next steps
 
-With registration, judging, and certificates all working, the natural next
-step is running a real competition through it end to end (start with
-something low-stakes) and fixing whatever breaks under real usage —
-that's usually more valuable than building further ahead of actual use.
-After that: multi-competition support in the UI, and email delivery of
-certificates instead of a single downloaded PDF.
+With registration, judging, certificates, auth, and multi-tenant isolation
+all working, the natural next step is running a couple of real competitions
+through it end to end and fixing whatever breaks under real usage. After
+that: email delivery of certificates, and a proper UI for managing
+organizers instead of the manual SQL step above.

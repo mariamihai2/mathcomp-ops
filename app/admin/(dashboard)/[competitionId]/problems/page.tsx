@@ -1,14 +1,19 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import { useCompetition } from '@/lib/useCompetition';
 import type { Problem, ProblemSet } from '@/lib/types';
 
-const DIVISIONS = ['Junior', 'Senior'];
+const DIVISIONS = ['Junior', 'Intermediate', 'Senior'];
 
 export default function ProblemsPage() {
+  const params = useParams();
+  const competitionId = params.competitionId as string;
+  const { competition } = useCompetition(competitionId);
+
   const [problems, setProblems] = useState<Problem[]>([]);
   const [problemSets, setProblemSets] = useState<ProblemSet[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,12 +39,14 @@ export default function ProblemsPage() {
         supabase
           .from('problems')
           .select('*')
+          .eq('competition_id', competitionId)
           .order('division', { ascending: true })
           .order('round', { ascending: true })
           .order('problem_number', { ascending: true }),
         supabase
           .from('problem_sets')
           .select('*')
+          .eq('competition_id', competitionId)
           .order('uploaded_at', { ascending: false }),
       ]);
     if (probErr) setError(probErr.message);
@@ -51,12 +58,14 @@ export default function ProblemsPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [competitionId]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     const { error } = await supabase.from('problems').insert({
+      competition_id: competitionId,
       division: form.division,
       round: form.round,
       problem_number: Number(form.problemNumber),
@@ -78,7 +87,9 @@ export default function ProblemsPage() {
     setUploading(true);
     setError('');
 
-    const path = `${uploadForm.division}/${uploadForm.round}/${Date.now()}-${file.name}`;
+    // Path starts with the competition id so storage RLS can check
+    // organizer membership for this exact competition on upload.
+    const path = `${competitionId}/${uploadForm.division}/${uploadForm.round}/${Date.now()}-${file.name}`;
     const { error: uploadErr } = await supabase.storage
       .from('problem-sets')
       .upload(path, file);
@@ -94,6 +105,7 @@ export default function ProblemsPage() {
     const { data: urlData } = supabase.storage.from('problem-sets').getPublicUrl(path);
 
     const { error: insertErr } = await supabase.from('problem_sets').insert({
+      competition_id: competitionId,
       division: uploadForm.division,
       round: uploadForm.round,
       file_url: urlData.publicUrl,
@@ -113,9 +125,7 @@ export default function ProblemsPage() {
   return (
     <main className="min-h-screen px-6 py-12">
       <div className="max-w-3xl mx-auto">
-        <Link href="/" className="text-sm text-ink/50 hover:text-ink mb-2 inline-block">
-          &larr; Back
-        </Link>
+        <span className="bib mb-2 inline-block">{competition?.name ?? '…'}</span>
         <h1 className="font-display text-3xl font-semibold text-navy mb-1">Problems</h1>
         <p className="text-ink/60 mb-6 text-sm">
           Define gradable problems for scoring, and optionally upload the full
@@ -130,7 +140,6 @@ export default function ProblemsPage() {
           </p>
         )}
 
-        {/* Add gradable problem */}
         <section className="mb-10">
           <h2 className="font-display text-lg font-semibold text-navy mb-3">
             Add a problem
@@ -212,7 +221,6 @@ export default function ProblemsPage() {
           </form>
         </section>
 
-        {/* Problem list */}
         <section className="mb-10">
           {loading ? (
             <p className="text-ink/50">Loading…</p>
@@ -250,7 +258,6 @@ export default function ProblemsPage() {
           )}
         </section>
 
-        {/* Upload full problem set */}
         <section>
           <h2 className="font-display text-lg font-semibold text-navy mb-3">
             Upload problem set PDF

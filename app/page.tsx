@@ -30,16 +30,16 @@ export default function Home() {
           </p>
           <div className="flex items-center justify-center gap-4">
             <Link
-              href="/register"
+              href="/admin"
               className="bg-navy text-paper px-6 py-3 rounded-sm font-medium hover:bg-navy-light transition-colors"
             >
-              Register a student
+              Organizer dashboard
             </Link>
             <Link
-              href="/admin"
+              href="/register"
               className="border border-navy text-navy px-6 py-3 rounded-sm font-medium hover:bg-navy hover:text-paper transition-colors"
             >
-              Organizer dashboard
+              I have a registration link
             </Link>
           </div>
         </div>

@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import { useCompetition } from '@/lib/useCompetition';
 import { generateCertificates, downloadPdf } from '@/lib/certificates';
 import type { Student } from '@/lib/types';
 
@@ -16,19 +17,26 @@ type StandingRow = {
 };
 
 export default function RankingsPage() {
+  const params = useParams();
+  const competitionId = params.competitionId as string;
+  const { competition } = useCompetition(competitionId);
+
   const [students, setStudents] = useState<Student[]>([]);
   const [scores, setScores] = useState<ScoreRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [competitionName, setCompetitionName] = useState('Math Competition');
+  const [certificateTitle, setCertificateTitle] = useState('');
 
   useEffect(() => {
     async function load() {
       setLoading(true);
       const [studentsRes, scoresRes] = await Promise.all([
-        supabase.from('students').select('*'),
-        supabase.from('scores').select('student_id, score'),
+        supabase.from('students').select('*').eq('competition_id', competitionId),
+        supabase
+          .from('scores')
+          .select('student_id, score')
+          .eq('competition_id', competitionId),
       ]);
       if (studentsRes.error) setError(studentsRes.error.message);
       else setStudents(studentsRes.data ?? []);
@@ -39,7 +47,16 @@ export default function RankingsPage() {
       setLoading(false);
     }
     load();
-  }, []);
+  }, [competitionId]);
+
+  // Default the certificate title to the competition's actual name once
+  // it loads, but let the organizer override it if they want.
+  useEffect(() => {
+    if (competition && !certificateTitle) {
+      setCertificateTitle(competition.name);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [competition]);
 
   // Sum scores per student, then rank within each division.
   // Standard "competition ranking" is used: ties share a rank, and the
@@ -95,7 +112,10 @@ export default function RankingsPage() {
         return;
       }
 
-      const bytes = await generateCertificates(entries, competitionName);
+      const bytes = await generateCertificates(
+        entries,
+        certificateTitle || competition?.name || 'Math Competition'
+      );
       downloadPdf(bytes, 'certificates.pdf');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to generate certificates.');
@@ -106,9 +126,7 @@ export default function RankingsPage() {
   return (
     <main className="min-h-screen px-6 py-12">
       <div className="max-w-3xl mx-auto">
-        <Link href="/" className="text-sm text-ink/50 hover:text-ink mb-2 inline-block">
-          &larr; Back
-        </Link>
+        <span className="bib mb-2 inline-block">{competition?.name ?? '…'}</span>
         <h1 className="font-display text-3xl font-semibold text-navy mb-1">Rankings</h1>
         <p className="text-ink/60 mb-6 text-sm">
           Standings are computed live from saved scores, ranked within each
@@ -130,8 +148,8 @@ export default function RankingsPage() {
             </span>
             <input
               type="text"
-              value={competitionName}
-              onChange={(e) => setCompetitionName(e.target.value)}
+              value={certificateTitle}
+              onChange={(e) => setCertificateTitle(e.target.value)}
               className="input"
             />
           </label>

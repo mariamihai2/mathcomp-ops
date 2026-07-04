@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import { useCompetition } from '@/lib/useCompetition';
 import type { Student, Judge, Problem } from '@/lib/types';
 
 type RecentScore = {
@@ -19,6 +20,10 @@ function normalize(s: string | null | undefined) {
 }
 
 export default function ScoringPage() {
+  const params = useParams();
+  const competitionId = params.competitionId as string;
+  const { competition } = useCompetition(competitionId);
+
   const [students, setStudents] = useState<Student[]>([]);
   const [judges, setJudges] = useState<Judge[]>([]);
   const [problems, setProblems] = useState<Problem[]>([]);
@@ -35,16 +40,26 @@ export default function ScoringPage() {
   async function load() {
     setLoading(true);
     const [studentsRes, judgesRes, problemsRes, scoresRes] = await Promise.all([
-      supabase.from('students').select('*').order('full_name', { ascending: true }),
-      supabase.from('judges').select('*').order('full_name', { ascending: true }),
+      supabase
+        .from('students')
+        .select('*')
+        .eq('competition_id', competitionId)
+        .order('full_name', { ascending: true }),
+      supabase
+        .from('judges')
+        .select('*')
+        .eq('competition_id', competitionId)
+        .order('full_name', { ascending: true }),
       supabase
         .from('problems')
         .select('*')
+        .eq('competition_id', competitionId)
         .order('division', { ascending: true })
         .order('problem_number', { ascending: true }),
       supabase
         .from('scores')
         .select('id, score, comment, students(full_name), problems(round, problem_number)')
+        .eq('competition_id', competitionId)
         .order('created_at', { ascending: false })
         .limit(20),
     ]);
@@ -65,7 +80,8 @@ export default function ScoringPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [competitionId]);
 
   const selectedJudge = judges.find((j) => j.id === judgeId) ?? null;
   const selectedStudent = students.find((s) => s.id === studentId) ?? null;
@@ -112,6 +128,7 @@ export default function ScoringPage() {
         student_id: studentId,
         problem_id: p.id,
         judge_id: judgeId,
+        competition_id: competitionId,
         score: Number(entries[p.id].score),
         comment: entries[p.id].comment || null,
       }));
@@ -140,9 +157,7 @@ export default function ScoringPage() {
   return (
     <main className="min-h-screen px-6 py-12">
       <div className="max-w-3xl mx-auto">
-        <Link href="/" className="text-sm text-ink/50 hover:text-ink mb-2 inline-block">
-          &larr; Back
-        </Link>
+        <span className="bib mb-2 inline-block">{competition?.name ?? '…'}</span>
         <h1 className="font-display text-3xl font-semibold text-navy mb-1">Scoring</h1>
         <p className="text-ink/60 mb-6 text-sm">
           Conflicts of interest are checked automatically against school

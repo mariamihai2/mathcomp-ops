@@ -1,12 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import { useCompetition } from '@/lib/useCompetition';
 import type { Judge } from '@/lib/types';
 
 export default function JudgesPage() {
+  const params = useParams();
+  const competitionId = params.competitionId as string;
+  const { competition } = useCompetition(competitionId);
+
   const [judges, setJudges] = useState<Judge[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,6 +24,7 @@ export default function JudgesPage() {
     const { data, error } = await supabase
       .from('judges')
       .select('*')
+      .eq('competition_id', competitionId)
       .order('full_name', { ascending: true });
     if (error) setError(error.message);
     else setJudges(data ?? []);
@@ -27,12 +33,14 @@ export default function JudgesPage() {
 
   useEffect(() => {
     load();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [competitionId]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
     const { error } = await supabase.from('judges').insert({
+      competition_id: competitionId,
       full_name: form.fullName,
       school_affiliation: form.schoolAffiliation || null,
       email: form.email || null,
@@ -49,9 +57,7 @@ export default function JudgesPage() {
   return (
     <main className="min-h-screen px-6 py-12">
       <div className="max-w-3xl mx-auto">
-        <Link href="/" className="text-sm text-ink/50 hover:text-ink mb-2 inline-block">
-          &larr; Back
-        </Link>
+        <span className="bib mb-2 inline-block">{competition?.name ?? '…'}</span>
         <h1 className="font-display text-3xl font-semibold text-navy mb-1">Judges</h1>
         <p className="text-ink/60 mb-6 text-sm">
           School affiliation is used to automatically flag conflicts of interest

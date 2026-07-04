@@ -1,5 +1,14 @@
+export type Competition = {
+  id: string;
+  name: string;
+  season: string | null;
+  slug: string;
+  created_at: string;
+};
+
 export type Student = {
   id: string;
+  competition_id: string;
   full_name: string;
   school: string;
   grade: string;
@@ -11,6 +20,7 @@ export type Student = {
 
 export type Judge = {
   id: string;
+  competition_id: string;
   full_name: string;
   school_affiliation: string | null;
   email: string | null;
@@ -19,6 +29,7 @@ export type Judge = {
 
 export type Problem = {
   id: string;
+  competition_id: string;
   division: string;
   round: string;
   problem_number: number;
@@ -28,6 +39,7 @@ export type Problem = {
 
 export type ProblemSet = {
   id: string;
+  competition_id: string;
   division: string;
   round: string;
   file_url: string;
@@ -37,6 +49,7 @@ export type ProblemSet = {
 
 export type Score = {
   id: string;
+  competition_id: string;
   student_id: string;
   problem_id: string;
   judge_id: string | null;

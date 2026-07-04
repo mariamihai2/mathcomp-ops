@@ -1,137 +1,199 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import type { Competition } from '@/lib/types';
 
-type Student = {
-  id: string;
-  full_name: string;
-  school: string;
-  grade: string;
-  division: string;
-  team_name: string | null;
-  email: string | null;
-  created_at: string;
-};
+function slugify(name: string) {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
 
-export default function AdminPage() {
-  const [students, setStudents] = useState<Student[]>([]);
+export default function MyCompetitionsPage() {
+  const router = useRouter();
+  const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    async function load() {
-      const { data, error } = await supabase
-        .from('students')
-        .select('*')
-        .order('created_at', { ascending: false });
+  const [form, setForm] = useState({ name: '', season: '' });
+  const [creating, setCreating] = useState(false);
 
-      if (error) {
-        setError(error.message);
-      } else {
-        setStudents(data ?? []);
-      }
+  async function load() {
+    setLoading(true);
+    // Only competitions the signed-in user organizes are returned here —
+    // RLS on competition_organizers means this query naturally can't see
+    // other organizers' competitions.
+    const { data: memberships, error: memErr } = await supabase
+      .from('competition_organizers')
+      .select('competition_id');
+
+    if (memErr) {
+      setError(memErr.message);
       setLoading(false);
+      return;
     }
+
+    const ids = (memberships ?? []).map((m) => m.competition_id);
+    if (ids.length === 0) {
+      setCompetitions([]);
+      setLoading(false);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('competitions')
+      .select('*')
+      .in('id', ids)
+      .order('created_at', { ascending: false });
+
+    if (error) setError(error.message);
+    else setCompetitions(data ?? []);
+    setLoading(false);
+  }
+
+  useEffect(() => {
     load();
   }, []);
 
-  function exportCsv() {
-    const header = ['Full name', 'School', 'Grade', 'Division', 'Team', 'Email'];
-    const rows = students.map((s) => [
-      s.full_name,
-      s.school,
-      s.grade,
-      s.division,
-      s.team_name ?? '',
-      s.email ?? '',
-    ]);
-    const csv = [header, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    setError('');
 
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'registrants.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    const slug = slugify(form.name);
+    // create_competition is a database function that inserts the
+    // competition and adds the caller as its first organizer in one
+    // atomic step — see supabase/schema.sql.
+    const { data, error } = await supabase.rpc('create_competition', {
+      comp_name: form.name,
+      comp_season: form.season || null,
+      comp_slug: slug,
+    });
+
+    setCreating(false);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    router.push(`/admin/${data.id}`);
   }
 
   return (
     <main className="min-h-screen px-6 py-12">
-      <div className="max-w-5xl mx-auto">
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <Link href="/" className="text-sm text-ink/50 hover:text-ink mb-2 inline-block">
-              &larr; Back
-            </Link>
-            <h1 className="font-display text-3xl font-semibold text-navy">
-              Registrants
-            </h1>
-          </div>
-          <button
-            onClick={exportCsv}
-            disabled={students.length === 0}
-            className="border border-navy text-navy px-4 py-2 rounded-sm text-sm font-medium hover:bg-navy hover:text-paper transition-colors disabled:opacity-40"
-          >
-            Export CSV
-          </button>
-        </div>
+      <div className="max-w-3xl mx-auto">
+        <h1 className="font-display text-3xl font-semibold text-navy mb-1">
+          My Competitions
+        </h1>
+        <p className="text-ink/60 mb-6 text-sm">
+          Each competition&apos;s data is fully isolated — you only ever see
+          the ones you organize.
+        </p>
 
         <AdminNav />
 
-        {loading && <p className="text-ink/50">Loading…</p>}
-
         {error && (
-          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2 mb-4">
-            Couldn&apos;t load registrants: {error}
+          <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-sm px-3 py-2 mb-6">
+            {error}
           </p>
         )}
 
-        {!loading && !error && students.length === 0 && (
-          <div className="border border-dashed border-navy/20 rounded-sm px-6 py-16 text-center">
-            <p className="text-ink/60">
-              No registrations yet. Share the registration link to get started.
-            </p>
-          </div>
-        )}
+        <section className="mb-10">
+          <h2 className="font-display text-lg font-semibold text-navy mb-3">
+            Create a new competition
+          </h2>
+          <form
+            onSubmit={handleCreate}
+            className="border border-navy/10 rounded-sm p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+          >
+            <label className="block sm:col-span-2">
+              <span className="block text-xs font-medium text-ink/70 mb-1.5">
+                Competition name *
+              </span>
+              <input
+                required
+                type="text"
+                placeholder="Canadian Girls' Math Competition"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="input"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-medium text-ink/70 mb-1.5">
+                Season
+              </span>
+              <input
+                type="text"
+                placeholder="Fall 2026"
+                value={form.season}
+                onChange={(e) => setForm({ ...form, season: e.target.value })}
+                className="input"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={creating || !form.name}
+              className="sm:col-span-3 bg-navy text-paper px-5 py-2.5 rounded-sm text-sm font-medium hover:bg-navy-light transition-colors disabled:opacity-50 justify-self-start"
+            >
+              {creating ? 'Creating…' : 'Create competition'}
+            </button>
+          </form>
+        </section>
 
-        {students.length > 0 && (
-          <div className="border border-navy/10 rounded-sm overflow-hidden">
-            <table className="w-full text-sm">
-              <thead className="bg-navy text-paper text-left">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">School</th>
-                  <th className="px-4 py-3 font-medium">Grade</th>
-                  <th className="px-4 py-3 font-medium">Division</th>
-                  <th className="px-4 py-3 font-medium">Team</th>
-                </tr>
-              </thead>
-              <tbody>
-                {students.map((s, i) => (
-                  <tr
-                    key={s.id}
-                    className={i % 2 === 0 ? 'bg-white' : 'bg-paper'}
-                  >
-                    <td className="px-4 py-3">{s.full_name}</td>
-                    <td className="px-4 py-3">{s.school}</td>
-                    <td className="px-4 py-3">{s.grade}</td>
-                    <td className="px-4 py-3">
-                      <span className="bib">{s.division}</span>
-                    </td>
-                    <td className="px-4 py-3 text-ink/60">{s.team_name ?? '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <section>
+          <h2 className="font-display text-lg font-semibold text-navy mb-3">
+            Your competitions
+          </h2>
+          {loading ? (
+            <p className="text-ink/50">Loading…</p>
+          ) : competitions.length === 0 ? (
+            <div className="border border-dashed border-navy/20 rounded-sm px-6 py-12 text-center">
+              <p className="text-ink/60">
+                No competitions yet — create your first one above.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {competitions.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => router.push(`/admin/${c.id}`)}
+                  className="w-full text-left border border-navy/10 rounded-sm px-5 py-4 hover:border-navy/30 hover:bg-navy/[0.02] transition-colors flex items-center justify-between"
+                >
+                  <div>
+                    <p className="font-display font-semibold text-navy">{c.name}</p>
+                    <p className="text-xs text-ink/50 mt-0.5">
+                      {c.season ?? 'No season set'} &middot; Registration link:{' '}
+                      /register/{c.slug}
+                    </p>
+                  </div>
+                  <span className="text-navy/40 text-sm">Open &rarr;</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
+
+      <style jsx global>{`
+        .input {
+          width: 100%;
+          border: 1px solid rgba(27, 42, 74, 0.2);
+          border-radius: 2px;
+          padding: 0.5rem 0.7rem;
+          background: white;
+          font-size: 0.9rem;
+        }
+        .input:focus {
+          border-color: #1b2a4a;
+        }
+      `}</style>
     </main>
   );
 }
