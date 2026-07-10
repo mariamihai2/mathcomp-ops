@@ -27,31 +27,7 @@ Live in this app:
 Not yet built: email delivery of certificates, a UI for adding a second
 organizer to an existing competition (currently a manual SQL step).
 
-## Setup (15 minutes)
-
-1. **Create a Supabase project** at supabase.com (free tier is enough).
-2. **Run the schema**: open the SQL editor in your Supabase project, paste in
-   the contents of `supabase/schema.sql`, and run it. This creates every
-   table, the multi-tenant security functions, and the `problem-sets`
-   storage bucket.
-3. **Get your API keys**: click **Connect** near the top of your Supabase
-   project page (or **Settings → API Keys → Legacy API Keys** if you don't
-   see a Connect button) and copy the Project URL and the `anon` public key.
-4. **Set up environment variables**: copy `.env.local.example` to `.env.local`
-   and fill in the two values from step 3.
-5. **Install dependencies**:
-   ```
-   npm install
-   ```
-6. **Run locally**:
-   ```
-   npm run dev
-   ```
-   Visit http://localhost:3000
-7. **Create your organizer account**: in Supabase, go to
-   **Authentication → Users → Add user → Create new user**. Enter an email
-   and password — this is what you'll use to sign in at `/admin/login`.
-8. **Sign in and create your first competition**: visit `/admin`, sign in,
+**Sign in and create your first competition**: visit `/admin`, sign in,
    then use the "Create a new competition" form. This gives you a
    registration link at `/register/{slug}` to share with students.
 
@@ -82,13 +58,6 @@ How it works:
   happens at a competition-specific link, `/register/{slug}`, which is
   public (no login needed, since students register without accounts).
 
-If you deployed before multi-competition support existed, run
-`supabase/migrations/002_multi_tenant_isolation.sql` in the Supabase SQL
-editor — it upgrades your existing database in place without losing data.
-Read the comments at the top of that file before running it; you'll need to
-fill in your own email address so your existing competition gets assigned
-to you as its organizer.
-
 ## Adding a second organizer to a competition
 
 There's no UI for this yet. Run this in the Supabase SQL editor, using the
@@ -100,12 +69,6 @@ Setup):
 insert into competition_organizers (competition_id, user_id)
 select 'YOUR_COMPETITION_ID', id from auth.users where email = 'their-email@example.com';
 ```
-
-## Deploying
-
-Push this to a GitHub repo, then import it into Vercel (vercel.com) — it
-will auto-detect the Next.js app. Add the same two environment variables from
-`.env.local` in the Vercel project settings before your first deploy.
 
 ## Security model
 
