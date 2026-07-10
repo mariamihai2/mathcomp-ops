@@ -113,6 +113,22 @@ will auto-detect the Next.js app. Add the same two environment variables from
 - Every admin page requires signing in at `/admin/login`.
 - Enforcement is at the database level via Row Level Security (see
   "Multi-competition data isolation" above), not just a UI gate.
+- Optional two-factor authentication (TOTP, via any standard authenticator
+  app) is available per-account at `/admin/settings`. Once enrolled, sign-in
+  requires both the password and a 6-digit code before reaching the
+  dashboard (`/admin/verify-2fa`).
+- 2FA is enforced at the database level too, not just as a UI redirect —
+  restrictive RLS policies (added in
+  `supabase/migrations/003_enforce_mfa_at_db_level.sql`, and built into
+  `schema.sql` for new installs) reject organizer-level reads and writes
+  from any session that hasn't completed the 2FA step-up, if that account
+  has 2FA enrolled. This matters because a UI redirect alone can't stop a
+  valid-but-unverified session token from being used directly against the
+  Supabase API.
+- If you deployed before 2FA enforcement existed, run
+  `supabase/migrations/003_enforce_mfa_at_db_level.sql` in the Supabase SQL
+  editor. It's additive and safe to run alongside your existing data —
+  accounts that never enroll 2FA are completely unaffected.
 
 ## Next steps
 

@@ -11,14 +11,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
+    async function check() {
+      const { data } = await supabase.auth.getSession();
       if (!mounted) return;
       if (!data.session) {
         router.replace('/admin/login');
-      } else {
-        setChecked(true);
+        return;
       }
-    });
+
+      // A session existing isn't enough on its own — if this account has
+      // 2FA enrolled, the session needs to be stepped up to aal2 before
+      // it's treated as fully authenticated. Without this check, someone
+      // with only a password-verified (aal1) session could navigate
+      // straight here and skip entering a code entirely.
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+        router.replace('/admin/verify-2fa');
+        return;
+      }
+
+      setChecked(true);
+    }
+
+    check();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!session) router.replace('/admin/login');

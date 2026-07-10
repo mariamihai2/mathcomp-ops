@@ -53,12 +53,24 @@ export function AdminNav() {
           );
         })}
       </div>
-      <button
-        onClick={handleSignOut}
-        className="text-sm text-ink/50 hover:text-ink px-4 py-2.5"
-      >
-        Sign out
-      </button>
+      <div className="flex items-center gap-3">
+        <Link
+          href="/admin/settings"
+          className={`text-sm px-4 py-2.5 transition-colors ${
+            pathname === '/admin/settings'
+              ? 'text-navy font-medium'
+              : 'text-ink/50 hover:text-ink'
+          }`}
+        >
+          Security
+        </Link>
+        <button
+          onClick={handleSignOut}
+          className="text-sm text-ink/50 hover:text-ink px-4 py-2.5"
+        >
+          Sign out
+        </button>
+      </div>
     </nav>
   );
 }

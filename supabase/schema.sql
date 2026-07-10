@@ -244,3 +244,73 @@ create policy "organizers upload problem sets" on storage.objects
     bucket_id = 'problem-sets'
     and is_organizer_of((storage.foldername(name))[1]::uuid)
   );
+
+-- Two-factor authentication enforcement.
+--
+-- The app redirects organizers to a TOTP step-up screen when 2FA is
+-- enrolled but not yet verified for the current session — but that's a UI
+-- convenience, not real enforcement, since a valid-but-aal1 session token
+-- could still be used to call the Supabase API directly and skip the
+-- redirect. These restrictive policies close that gap at the database
+-- level: they're ANDed with the policies above, so an organizer must pass
+-- the existing membership checks AND (be at aal2, if they've enrolled
+-- 2FA). Accounts without 2FA enrolled are unaffected.
+create or replace function public.mfa_satisfied()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    coalesce((select auth.jwt() ->> 'aal'), 'aal1') = 'aal2'
+    or not exists (
+      select 1 from auth.mfa_factors
+      where user_id = auth.uid() and status = 'verified'
+    );
+$$;
+
+drop policy if exists "require mfa if enrolled" on competitions;
+drop policy if exists "require mfa if enrolled" on competition_organizers;
+drop policy if exists "require mfa if enrolled select" on students;
+drop policy if exists "require mfa if enrolled update" on students;
+drop policy if exists "require mfa if enrolled delete" on students;
+drop policy if exists "require mfa if enrolled" on judges;
+drop policy if exists "require mfa if enrolled" on problems;
+drop policy if exists "require mfa if enrolled" on problem_sets;
+drop policy if exists "require mfa if enrolled" on scores;
+
+create policy "require mfa if enrolled" on competitions
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled" on competition_organizers
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled select" on students
+  as restrictive for select to authenticated
+  using (public.mfa_satisfied());
+create policy "require mfa if enrolled update" on students
+  as restrictive for update to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled delete" on students
+  as restrictive for delete to authenticated
+  using (public.mfa_satisfied());
+create policy "require mfa if enrolled" on judges
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled" on problems
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled" on problem_sets
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled" on scores
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());

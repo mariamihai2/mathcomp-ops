@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
@@ -14,6 +14,20 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'idle' | 'submitting' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
+  const [needsStepUp, setNeedsStepUp] = useState(false);
+
+  useEffect(() => {
+    if (!session) {
+      setNeedsStepUp(false);
+      return;
+    }
+    supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data }) => {
+      if (data && data.nextLevel === 'aal2' && data.currentLevel !== 'aal2') {
+        setNeedsStepUp(true);
+        router.replace('/admin/verify-2fa');
+      }
+    });
+  }, [session, router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -25,6 +39,16 @@ export default function LoginPage() {
     if (error) {
       setStatus('error');
       setErrorMsg(error.message);
+      return;
+    }
+
+    // Password is correct, but if this account has 2FA enrolled, the
+    // session is only at aal1 (password only) until a TOTP code is also
+    // verified. currentLevel/nextLevel differing means a step-up is
+    // required before the account should be treated as fully signed in.
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+      router.push('/admin/verify-2fa');
       return;
     }
 
@@ -43,7 +67,15 @@ export default function LoginPage() {
     );
   }
 
-  if (session) {
+  if (session && needsStepUp) {
+    return (
+      <main className="min-h-screen flex items-center justify-center">
+        <p className="text-ink/40 text-sm">Redirecting to verification&hellip;</p>
+      </main>
+    );
+  }
+
+  if (session && !needsStepUp) {
     return (
       <main className="min-h-screen flex items-center justify-center px-6">
         <div className="max-w-sm text-center">
