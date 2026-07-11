@@ -21,6 +21,7 @@ export function AdminNav() {
         { href: `/admin/${competitionId}/judges`, label: 'Judges' },
         { href: `/admin/${competitionId}/problems`, label: 'Problems' },
         { href: `/admin/${competitionId}/scoring`, label: 'Scoring' },
+        { href: `/admin/${competitionId}/certificates`, label: 'Certificates' },
         { href: `/admin/${competitionId}/rankings`, label: 'Rankings' },
       ]
     : [];

@@ -19,6 +19,9 @@ Live in this app:
 - Scoring entry with automatic conflict-of-interest blocking, so a judge
   can't be saved against a student from their own school
   (`/admin/{competitionId}/scoring`)
+- Certificate template customization — edit text, colors, and optional
+  logo/signature/background images, with a live preview
+  (`/admin/{competitionId}/certificates`)
 - Live rankings per division computed from saved scores, with ties handled
   correctly, plus one-click certificate PDF generation for every registrant
   (`/admin/{competitionId}/rankings`)
@@ -92,6 +95,18 @@ select 'YOUR_COMPETITION_ID', id from auth.users where email = 'their-email@exam
   `supabase/migrations/003_enforce_mfa_at_db_level.sql` in the Supabase SQL
   editor. It's additive and safe to run alongside your existing data —
   accounts that never enroll 2FA are completely unaffected.
+
+## Certificate template customization
+
+Organizers can customize certificate text, colors, and optional images at
+`/admin/{competitionId}/certificates`. Saved templates are used when
+downloading certificates from the Rankings page.
+
+If you deployed before certificate templates existed, run
+`supabase/migrations/004_certificate_templates.sql` in the Supabase SQL
+editor. It adds the `certificate_templates` table, RLS policies, and the
+`certificate-assets` storage bucket for logo/signature/background uploads.
+The migration is additive and safe to run alongside existing data.
 
 ## Next steps
 

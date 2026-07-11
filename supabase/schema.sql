@@ -77,6 +77,22 @@ create table if not exists scores (
   unique (student_id, problem_id)
 );
 
+create table if not exists certificate_templates (
+  id uuid primary key default gen_random_uuid(),
+  competition_id uuid not null references competitions(id) on delete cascade,
+  division text, -- null = competition-wide default; non-null for per-division overrides
+  config jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists certificate_templates_competition_default
+  on certificate_templates (competition_id)
+  where division is null;
+
+create unique index if not exists certificate_templates_competition_division
+  on certificate_templates (competition_id, division)
+  where division is not null;
+
 -- Conflict-of-interest helper: flags true if a judge shares a school
 -- affiliation with a student they'd be grading. Enforce this check in the
 -- app layer when assigning judges to problems/students, using this view
@@ -158,6 +174,7 @@ alter table judges enable row level security;
 alter table problems enable row level security;
 alter table problem_sets enable row level security;
 alter table scores enable row level security;
+alter table certificate_templates enable row level security;
 
 -- Drop old/previous policies by name so this file is safe to re-run.
 drop policy if exists "allow all v1" on competitions;
@@ -175,6 +192,7 @@ drop policy if exists "organizers full access" on judges;
 drop policy if exists "organizers full access" on problems;
 drop policy if exists "organizers full access" on problem_sets;
 drop policy if exists "organizers full access" on scores;
+drop policy if exists "organizers full access" on certificate_templates;
 drop policy if exists "public can view competitions" on competitions;
 drop policy if exists "organizers can update their competition" on competitions;
 drop policy if exists "organizers can delete their competition" on competitions;
@@ -222,6 +240,9 @@ create policy "organizers full access" on problem_sets
 create policy "organizers full access" on scores
   for all using (is_organizer_of(competition_id))
   with check (is_organizer_of(competition_id));
+create policy "organizers full access" on certificate_templates
+  for all using (is_organizer_of(competition_id))
+  with check (is_organizer_of(competition_id));
 
 -- Storage bucket for uploaded problem set PDFs. Files are stored under a
 -- path like `{competitionId}/{division}/{round}/{filename}`, and the
@@ -242,6 +263,22 @@ create policy "public read problem sets" on storage.objects
 create policy "organizers upload problem sets" on storage.objects
   for insert with check (
     bucket_id = 'problem-sets'
+    and is_organizer_of((storage.foldername(name))[1]::uuid)
+  );
+
+-- Storage bucket for certificate images (logo, signature, background).
+insert into storage.buckets (id, name, public)
+values ('certificate-assets', 'certificate-assets', true)
+on conflict (id) do nothing;
+
+drop policy if exists "public read certificate assets" on storage.objects;
+drop policy if exists "organizers upload certificate assets" on storage.objects;
+
+create policy "public read certificate assets" on storage.objects
+  for select using (bucket_id = 'certificate-assets');
+create policy "organizers upload certificate assets" on storage.objects
+  for insert with check (
+    bucket_id = 'certificate-assets'
     and is_organizer_of((storage.foldername(name))[1]::uuid)
   );
 
@@ -279,6 +316,7 @@ drop policy if exists "require mfa if enrolled" on judges;
 drop policy if exists "require mfa if enrolled" on problems;
 drop policy if exists "require mfa if enrolled" on problem_sets;
 drop policy if exists "require mfa if enrolled" on scores;
+drop policy if exists "require mfa if enrolled" on certificate_templates;
 
 create policy "require mfa if enrolled" on competitions
   as restrictive for all to authenticated
@@ -311,6 +349,10 @@ create policy "require mfa if enrolled" on problem_sets
   using (public.mfa_satisfied())
   with check (public.mfa_satisfied());
 create policy "require mfa if enrolled" on scores
+  as restrictive for all to authenticated
+  using (public.mfa_satisfied())
+  with check (public.mfa_satisfied());
+create policy "require mfa if enrolled" on certificate_templates
   as restrictive for all to authenticated
   using (public.mfa_satisfied())
   with check (public.mfa_satisfied());
