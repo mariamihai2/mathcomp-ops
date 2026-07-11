@@ -4,10 +4,16 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
+import {
+  cleanEmail,
+  cleanOptionalText,
+  requireOneOf,
+  requireText,
+} from '@/lib/security';
 import type { Competition } from '@/lib/types';
 
-const DIVISIONS = ['Junior', 'Intermediate', 'Senior'];
-const GRADES = ['7', '8', '9', '10', '11', '12'];
+const DIVISIONS = ['Junior', 'Intermediate', 'Senior'] as const;
+const GRADES = ['7', '8', '9', '10', '11', '12'] as const;
 
 export default function RegisterForCompetitionPage() {
   const params = useParams();
@@ -57,15 +63,28 @@ export default function RegisterForCompetitionPage() {
     setStatus('submitting');
     setErrorMsg('');
 
-    const { error } = await supabase.from('students').insert({
-      competition_id: competition.id,
-      full_name: form.fullName,
-      school: form.school,
-      grade: form.grade,
-      division: form.division,
-      team_name: form.teamName || null,
-      email: form.email || null,
-    });
+    let payload;
+    try {
+      const email = cleanEmail(form.email);
+      if (form.email.trim() && !email) {
+        throw new Error('Enter a valid email address, or leave it blank.');
+      }
+      payload = {
+        competition_id: competition.id,
+        full_name: requireText(form.fullName, 'Full name', 120),
+        school: requireText(form.school, 'School', 160),
+        grade: requireOneOf(form.grade, GRADES, 'Grade'),
+        division: requireOneOf(form.division, DIVISIONS, 'Division'),
+        team_name: cleanOptionalText(form.teamName, 120),
+        email,
+      };
+    } catch (err) {
+      setStatus('error');
+      setErrorMsg(err instanceof Error ? err.message : 'Check the registration fields.');
+      return;
+    }
+
+    const { error } = await supabase.from('students').insert(payload);
 
     if (error) {
       setStatus('error');
@@ -145,6 +164,7 @@ export default function RegisterForCompetitionPage() {
               required
               type="text"
               value={form.fullName}
+              maxLength={120}
               onChange={(e) => update('fullName', e.target.value)}
               className="input"
             />
@@ -155,6 +175,7 @@ export default function RegisterForCompetitionPage() {
               required
               type="text"
               value={form.school}
+              maxLength={160}
               onChange={(e) => update('school', e.target.value)}
               className="input"
             />
@@ -202,6 +223,7 @@ export default function RegisterForCompetitionPage() {
             <input
               type="text"
               value={form.teamName}
+              maxLength={120}
               onChange={(e) => update('teamName', e.target.value)}
               className="input"
             />
@@ -211,6 +233,8 @@ export default function RegisterForCompetitionPage() {
             <input
               type="email"
               value={form.email}
+              maxLength={254}
+              autoComplete="email"
               onChange={(e) => update('email', e.target.value)}
               className="input"
             />

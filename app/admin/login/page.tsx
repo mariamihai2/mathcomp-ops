@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabaseClient';
 import { useSession } from '@/lib/useSession';
+import { cleanEmail } from '@/lib/security';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -34,11 +35,21 @@ export default function LoginPage() {
     setStatus('submitting');
     setErrorMsg('');
 
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const cleanedEmail = cleanEmail(email);
+    if (!cleanedEmail) {
+      setStatus('error');
+      setErrorMsg('Enter a valid email and password.');
+      return;
+    }
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: cleanedEmail,
+      password,
+    });
 
     if (error) {
       setStatus('error');
-      setErrorMsg(error.message);
+      setErrorMsg('Enter a valid email and password.');
       return;
     }
 
@@ -121,6 +132,7 @@ export default function LoginPage() {
               required
               type="email"
               value={email}
+              maxLength={254}
               onChange={(e) => setEmail(e.target.value)}
               className="input"
               autoComplete="email"
@@ -133,6 +145,7 @@ export default function LoginPage() {
               required
               type="password"
               value={password}
+              minLength={8}
               onChange={(e) => setPassword(e.target.value)}
               className="input"
               autoComplete="current-password"

@@ -5,9 +5,17 @@ import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
 import { useCompetition } from '@/lib/useCompetition';
+import {
+  assertPdf,
+  cleanOptionalText,
+  requireInteger,
+  requireOneOf,
+  requireText,
+  safeFileName,
+} from '@/lib/security';
 import type { Problem, ProblemSet } from '@/lib/types';
 
-const DIVISIONS = ['Junior', 'Intermediate', 'Senior'];
+const DIVISIONS = ['Junior', 'Intermediate', 'Senior'] as const;
 
 export default function ProblemsPage() {
   const params = useParams();
@@ -64,14 +72,24 @@ export default function ProblemsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    const { error } = await supabase.from('problems').insert({
-      competition_id: competitionId,
-      division: form.division,
-      round: form.round,
-      problem_number: Number(form.problemNumber),
-      max_score: Number(form.maxScore),
-      answer_key: form.answerKey || null,
-    });
+    setError('');
+    let payload;
+    try {
+      payload = {
+        competition_id: competitionId,
+        division: requireOneOf(form.division, DIVISIONS, 'Division'),
+        round: requireText(form.round, 'Round', 80),
+        problem_number: requireInteger(form.problemNumber, 'Problem number', 1, 500),
+        max_score: requireInteger(form.maxScore, 'Max score', 1, 1000),
+        answer_key: cleanOptionalText(form.answerKey, 500),
+      };
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof Error ? err.message : 'Check the problem fields.');
+      return;
+    }
+
+    const { error } = await supabase.from('problems').insert(payload);
     setSubmitting(false);
     if (error) {
       setError(error.message);
@@ -87,12 +105,27 @@ export default function ProblemsPage() {
     setUploading(true);
     setError('');
 
+    let path;
+    let round;
+    let division;
+    let fileName;
+    try {
+      assertPdf(file);
+      division = requireOneOf(uploadForm.division, DIVISIONS, 'Division');
+      round = requireText(uploadForm.round, 'Round', 80);
+      fileName = safeFileName(file.name);
+      path = `${competitionId}/${division}/${safeFileName(round)}/${Date.now()}-${fileName}`;
+    } catch (err) {
+      setUploading(false);
+      setError(err instanceof Error ? err.message : 'Check the upload fields.');
+      return;
+    }
+
     // Path starts with the competition id so storage RLS can check
     // organizer membership for this exact competition on upload.
-    const path = `${competitionId}/${uploadForm.division}/${uploadForm.round}/${Date.now()}-${file.name}`;
     const { error: uploadErr } = await supabase.storage
       .from('problem-sets')
-      .upload(path, file);
+      .upload(path, file, { contentType: 'application/pdf' });
 
     if (uploadErr) {
       setUploading(false);
@@ -106,10 +139,10 @@ export default function ProblemsPage() {
 
     const { error: insertErr } = await supabase.from('problem_sets').insert({
       competition_id: competitionId,
-      division: uploadForm.division,
-      round: uploadForm.round,
+      division,
+      round,
       file_url: urlData.publicUrl,
-      file_name: file.name,
+      file_name: fileName,
     });
 
     setUploading(false);
@@ -173,6 +206,7 @@ export default function ProblemsPage() {
                 type="text"
                 placeholder="Round 1"
                 value={form.round}
+                maxLength={80}
                 onChange={(e) => setForm({ ...form, round: e.target.value })}
                 className="input"
               />
@@ -183,6 +217,7 @@ export default function ProblemsPage() {
                 required
                 type="number"
                 min={1}
+                max={500}
                 value={form.problemNumber}
                 onChange={(e) => setForm({ ...form, problemNumber: e.target.value })}
                 className="input"
@@ -194,6 +229,7 @@ export default function ProblemsPage() {
                 required
                 type="number"
                 min={1}
+                max={1000}
                 value={form.maxScore}
                 onChange={(e) => setForm({ ...form, maxScore: e.target.value })}
                 className="input"
@@ -207,6 +243,7 @@ export default function ProblemsPage() {
                 type="text"
                 placeholder="Blank if proof-based"
                 value={form.answerKey}
+                maxLength={500}
                 onChange={(e) => setForm({ ...form, answerKey: e.target.value })}
                 className="input"
               />
@@ -291,6 +328,7 @@ export default function ProblemsPage() {
                 type="text"
                 placeholder="Round 1"
                 value={uploadForm.round}
+                maxLength={80}
                 onChange={(e) => setUploadForm({ ...uploadForm, round: e.target.value })}
                 className="input"
               />

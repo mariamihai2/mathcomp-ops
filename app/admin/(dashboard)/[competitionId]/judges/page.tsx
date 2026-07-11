@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
 import { useCompetition } from '@/lib/useCompetition';
+import { cleanEmail, cleanOptionalText, requireText } from '@/lib/security';
 import type { Judge } from '@/lib/types';
 
 export default function JudgesPage() {
@@ -39,12 +40,26 @@ export default function JudgesPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
-    const { error } = await supabase.from('judges').insert({
-      competition_id: competitionId,
-      full_name: form.fullName,
-      school_affiliation: form.schoolAffiliation || null,
-      email: form.email || null,
-    });
+    setError('');
+    let payload;
+    try {
+      const email = cleanEmail(form.email);
+      if (form.email.trim() && !email) {
+        throw new Error('Enter a valid judge email, or leave it blank.');
+      }
+      payload = {
+        competition_id: competitionId,
+        full_name: requireText(form.fullName, 'Full name', 120),
+        school_affiliation: cleanOptionalText(form.schoolAffiliation, 160),
+        email,
+      };
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof Error ? err.message : 'Check the judge fields.');
+      return;
+    }
+
+    const { error } = await supabase.from('judges').insert(payload);
     setSubmitting(false);
     if (error) {
       setError(error.message);
@@ -76,6 +91,7 @@ export default function JudgesPage() {
               required
               type="text"
               value={form.fullName}
+              maxLength={120}
               onChange={(e) => setForm({ ...form, fullName: e.target.value })}
               className="input"
             />
@@ -87,6 +103,7 @@ export default function JudgesPage() {
             <input
               type="text"
               value={form.schoolAffiliation}
+              maxLength={160}
               onChange={(e) => setForm({ ...form, schoolAffiliation: e.target.value })}
               className="input"
               placeholder="Leave blank if unaffiliated"
@@ -98,6 +115,8 @@ export default function JudgesPage() {
               <input
                 type="email"
                 value={form.email}
+                maxLength={254}
+                autoComplete="email"
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className="input"
               />

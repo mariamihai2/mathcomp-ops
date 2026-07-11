@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
+import { cleanOptionalText, requireText } from '@/lib/security';
 import type { Competition } from '@/lib/types';
 
 function slugify(name: string) {
@@ -65,13 +66,24 @@ export default function MyCompetitionsPage() {
     setCreating(true);
     setError('');
 
-    const slug = slugify(form.name);
+    let name;
+    let season;
+    try {
+      name = requireText(form.name, 'Competition name', 120);
+      season = cleanOptionalText(form.season, 80);
+    } catch (err) {
+      setCreating(false);
+      setError(err instanceof Error ? err.message : 'Check the competition fields.');
+      return;
+    }
+
+    const slug = slugify(name);
     // create_competition is a database function that inserts the
     // competition and adds the caller as its first organizer in one
     // atomic step — see supabase/schema.sql.
     const { data, error } = await supabase.rpc('create_competition', {
-      comp_name: form.name,
-      comp_season: form.season || null,
+      comp_name: name,
+      comp_season: season,
       comp_slug: slug,
     });
 
@@ -120,6 +132,7 @@ export default function MyCompetitionsPage() {
                 type="text"
                 placeholder="Canadian Girls' Math Competition"
                 value={form.name}
+                maxLength={120}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 className="input"
               />
@@ -132,6 +145,7 @@ export default function MyCompetitionsPage() {
                 type="text"
                 placeholder="Fall 2026"
                 value={form.season}
+                maxLength={80}
                 onChange={(e) => setForm({ ...form, season: e.target.value })}
                 className="input"
               />

@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
 import { useCompetition } from '@/lib/useCompetition';
+import { cleanOptionalText, requireScore } from '@/lib/security';
 import type { Student, Judge, Problem } from '@/lib/types';
 
 type RecentScore = {
@@ -122,16 +123,22 @@ export default function ScoringPage() {
       return;
     }
 
-    const rows = relevantProblems
-      .filter((p) => entries[p.id]?.score !== undefined && entries[p.id]?.score !== '')
-      .map((p) => ({
-        student_id: studentId,
-        problem_id: p.id,
-        judge_id: judgeId,
-        competition_id: competitionId,
-        score: Number(entries[p.id].score),
-        comment: entries[p.id].comment || null,
-      }));
+    let rows;
+    try {
+      rows = relevantProblems
+        .filter((p) => entries[p.id]?.score !== undefined && entries[p.id]?.score !== '')
+        .map((p) => ({
+          student_id: studentId,
+          problem_id: p.id,
+          judge_id: judgeId,
+          competition_id: competitionId,
+          score: requireScore(entries[p.id].score, p.max_score),
+          comment: cleanOptionalText(entries[p.id].comment ?? '', 500),
+        }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Check the score fields.');
+      return;
+    }
 
     if (rows.length === 0) {
       setError('Enter at least one score before submitting.');
@@ -274,6 +281,7 @@ export default function ScoringPage() {
                           <input
                             type="text"
                             value={entries[p.id]?.comment ?? ''}
+                            maxLength={500}
                             onChange={(e) => updateEntry(p.id, 'comment', e.target.value)}
                             className="input"
                           />
