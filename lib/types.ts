@@ -57,3 +57,37 @@ export type Score = {
   comment: string | null;
   created_at: string;
 };
+
+export type CertificateEntry = {
+  fullName: string;
+  school: string;
+  division: string;
+  rank: number;
+  total: number;
+};
+
+export type CertificateTemplateConfig = {
+  headerText: string;
+  titleText: string;
+  subtitleText: string;
+  placementText: string;
+  detailText: string;
+  colors: {
+    primary: string;
+    accent: string;
+    text: string;
+  };
+  images: {
+    logoUrl: string | null;
+    signatureUrl: string | null;
+    backgroundUrl: string | null;
+  };
+};
+
+export type CertificateTemplate = {
+  id: string;
+  competition_id: string;
+  division: string | null;
+  config: CertificateTemplateConfig;
+  updated_at: string;
+};

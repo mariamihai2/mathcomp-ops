@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
 import { AdminNav } from '@/components/AdminNav';
 import { useCompetition } from '@/lib/useCompetition';
+import { useCertificateTemplate } from '@/lib/useCertificateTemplate';
 import { generateCertificates, downloadPdf } from '@/lib/certificates';
 import type { Student } from '@/lib/types';
 
@@ -20,13 +22,16 @@ export default function RankingsPage() {
   const params = useParams();
   const competitionId = params.competitionId as string;
   const { competition } = useCompetition(competitionId);
+  const { resolvedTemplate, loading: templateLoading } = useCertificateTemplate(
+    competitionId,
+    competition?.name ?? ''
+  );
 
   const [students, setStudents] = useState<Student[]>([]);
   const [scores, setScores] = useState<ScoreRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [certificateTitle, setCertificateTitle] = useState('');
 
   useEffect(() => {
     async function load() {
@@ -49,18 +54,6 @@ export default function RankingsPage() {
     load();
   }, [competitionId]);
 
-  // Default the certificate title to the competition's actual name once
-  // it loads, but let the organizer override it if they want.
-  useEffect(() => {
-    if (competition && !certificateTitle) {
-      setCertificateTitle(competition.name);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [competition]);
-
-  // Sum scores per student, then rank within each division.
-  // Standard "competition ranking" is used: ties share a rank, and the
-  // next rank skips accordingly (1, 2, 2, 4 — not 1, 2, 2, 3).
   const standingsByDivision = useMemo(() => {
     const totals = new Map<string, number>();
     for (const row of scores) {
@@ -112,10 +105,7 @@ export default function RankingsPage() {
         return;
       }
 
-      const bytes = await generateCertificates(
-        entries,
-        certificateTitle || competition?.name || 'Math Competition'
-      );
+      const bytes = await generateCertificates(entries, resolvedTemplate);
       downloadPdf(bytes, 'certificates.pdf');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to generate certificates.');
@@ -141,21 +131,21 @@ export default function RankingsPage() {
           </p>
         )}
 
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3 mb-8 border border-navy/10 rounded-sm p-4">
-          <label className="block flex-1">
-            <span className="block text-xs font-medium text-ink/70 mb-1.5">
-              Competition name (printed on certificates)
-            </span>
-            <input
-              type="text"
-              value={certificateTitle}
-              onChange={(e) => setCertificateTitle(e.target.value)}
-              className="input"
-            />
-          </label>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-8 border border-navy/10 rounded-sm p-4">
+          <div>
+            <p className="text-sm text-ink/70">
+              Certificates use your saved template design.
+            </p>
+            <Link
+              href={`/admin/${competitionId}/certificates`}
+              className="text-sm text-navy underline underline-offset-4 mt-1 inline-block"
+            >
+              Customize certificate design →
+            </Link>
+          </div>
           <button
             onClick={handleGenerateCertificates}
-            disabled={generating || loading}
+            disabled={generating || loading || templateLoading}
             className="bg-navy text-paper px-5 py-2.5 rounded-sm text-sm font-medium hover:bg-navy-light transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             {generating ? 'Generating…' : 'Download all certificates (PDF)'}
@@ -204,20 +194,6 @@ export default function RankingsPage() {
           ))
         )}
       </div>
-
-      <style jsx global>{`
-        .input {
-          width: 100%;
-          border: 1px solid rgba(27, 42, 74, 0.2);
-          border-radius: 2px;
-          padding: 0.5rem 0.7rem;
-          background: white;
-          font-size: 0.9rem;
-        }
-        .input:focus {
-          border-color: #1b2a4a;
-        }
-      `}</style>
     </main>
   );
 }
